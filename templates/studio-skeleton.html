@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MV Studio 实时预览壳 — bukuishini-Music-MV</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0a0c14; color: #f1f5f9; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  #stage-wrap { flex: 1; display: flex; align-items: center; justify-content: center; background: #05070c; overflow: hidden; }
+  #mv-stage { width: 100%; height: 100%; max-width: 100vw; max-height: calc(100vh - 76px); aspect-ratio: 16 / 9; object-fit: contain; background: #111; box-shadow: 0 12px 48px rgba(0,0,0,0.65); }
+  #hud { height: 76px; background: #131728; border-top: 1px solid #262e4a; padding: 10px 18px; display: flex; align-items: center; gap: 12px; }
+  button { background: #243054; color: #fff; border: 1px solid #3b4b7a; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #334375; }
+  #scrubber { flex: 1; accent-color: #fb7185; cursor: pointer; }
+  #tc { font-family: Consolas, monospace; font-size: 15px; color: #38bdf8; min-width: 120px; text-align: right; }
+  #beat-dot { width: 14px; height: 14px; border-radius: 50%; background: #475569; transition: transform 0.04s; }
+  body.headless #hud { display: none; }
+  body.headless #mv-stage { max-height: 100vh; width: 100vw; height: 100vh; box-shadow: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage-wrap">
+    <canvas id="mv-stage" width="1920" height="1080"></canvas>
+  </div>
+  <div id="hud">
+    <button id="playBtn">▶ 播放 (Space)</button>
+    <input id="scrubber" type="range" min="0" max="46" step="0.01" value="0">
+    <div id="beat-dot" title="节拍指示灯"></div>
+    <span id="tc">00.00 / 46.00s</span>
+    <audio id="audio" preload="auto" src="song.mp3"></audio>
+  </div>
+</div>
+
+<script>
+// === 1. 全局元数据契约（供 make_contact_sheet.py 与 render_mv.py 自动读取）===
+window.__MV_META = {
+  width: 1920,
+  height: 1080,
+  fps: 60,
+  duration: 46.0,
+  bpm: 120.0,
+  beatPhase: 0.0,
+};
+
+const isHeadless = new URLSearchParams(location.search).get('headless') === '1';
+if (isHeadless) document.body.classList.add('headless');
+
+const canvas = document.getElementById('mv-stage');
+const ctx = canvas.getContext('2d');
+const audio = document.getElementById('audio');
+const scrubber = document.getElementById('scrubber');
+const tcEl = document.getElementById('tc');
+const playBtn = document.getElementById('playBtn');
+const beatDot = document.getElementById('beat-dot');
+
+// === 2. Frame = f(t) 确定性数学工具（严禁使用 Math.random() 与逐帧累加！）===
+const MV = {
+  clamp: (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)),
+  lerp: (a, b, p) => a + (b - a) * p,
+  prog: (t, s, e) => Math.max(0, Math.min(1, (t - s) / Math.max(1e-6, e - s))),
+  easeOutCubic: p => 1 - Math.pow(1 - p, 3),
+  easeInOutQuart: p => p < 0.5 ? 8 * p * p * p * p : 1 - Math.pow(-2 * p + 2, 4) / 2,
+  easeOutBack: p => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); },
+  hash: (seed) => { const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); },
+  beatPulse: (t, decay = 6.5) => {
+    const period = 60 / window.__MV_META.bpm;
+    const rel = ((t - window.__MV_META.beatPhase) % period + period) % period;
+    return Math.exp(-rel * decay);
+  },
+};
+window.MV = MV;
+
+// === 3. 章节调度表（项目实战时拆入 src/ch/c01_*.js ...）===
+const CHAPTERS = [
+  {
+    name: 'c01_demo',
+    start: 0,
+    end: window.__MV_META.duration,
+    render(ctx, t, lt, W, H) {
+      const pulse = MV.beatPulse(t);
+      ctx.fillStyle = '#14182a';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.font = `bold ${Math.round(64 + pulse * 14)}px "Microsoft YaHei", sans-serif`;
+      ctx.fillText('bukuishini-Music-MV Studio Skeleton', W / 2, H / 2 - 20);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '32px Consolas, monospace';
+      ctx.fillText(`t = ${t.toFixed(2)}s  |  Frame = f(t)`, W / 2, H / 2 + 52);
+    },
+  },
+];
+
+// === 4. 核心纯函数渲染入口 ===
+window.__renderAt = async function(t) {
+  const W = window.__MV_META.width;
+  const H = window.__MV_META.height;
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  const ch = CHAPTERS.find(c => t >= c.start && t < c.end) || CHAPTERS[CHAPTERS.length - 1];
+  ch.render(ctx, t, t - ch.start, W, H);
+  ctx.restore();
+
+  if (!isHeadless) {
+    tcEl.textContent = `${t.toFixed(2).padStart(5, '0')} / ${window.__MV_META.duration.toFixed(2)}s`;
+    scrubber.value = t;
+    const p = MV.beatPulse(t);
+    beatDot.style.background = p > 0.55 ? '#fb7185' : '#475569';
+    beatDot.style.transform = `scale(${1 + p * 0.45})`;
+  }
+};
+
+// === 5. 交互预览控制 ===
+scrubber.max = window.__MV_META.duration;
+let manualT = 0;
+
+function togglePlay() {
+  if (audio.paused) { audio.currentTime = manualT; audio.play(); playBtn.textContent = '⏸ 暂停 (Space)'; }
+  else { audio.pause(); manualT = audio.currentTime; playBtn.textContent = '▶ 播放 (Space)'; }
+}
+playBtn.onclick = togglePlay;
+scrubber.oninput = () => { manualT = parseFloat(scrubber.value); audio.currentTime = manualT; window.__renderAt(manualT); };
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.code === 'ArrowRight') { manualT = Math.min(window.__MV_META.duration, (audio.paused ? manualT : audio.currentTime) + (e.shiftKey ? 0.1 : 1)); audio.currentTime = manualT; window.__renderAt(manualT); }
+  else if (e.code === 'ArrowLeft') { manualT = Math.max(0, (audio.paused ? manualT : audio.currentTime) - (e.shiftKey ? 0.1 : 1)); audio.currentTime = manualT; window.__renderAt(manualT); }
+});
+
+function rafLoop() {
+  if (!isHeadless) {
+    if (!audio.paused) { manualT = audio.currentTime; window.__renderAt(manualT); }
+    requestAnimationFrame(rafLoop);
+  }
+}
+window.__renderAt(0);
+if (!isHeadless) requestAnimationFrame(rafLoop);
+</script>
+</body>
+</html>

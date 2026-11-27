@@ -1,0 +1,51 @@
+{
+  "skill_name": "bukuishini-Music-MV",
+  "version": "1.0.0",
+  "darwin_compatible": true,
+  "trigger_evals": {
+    "positive": [
+      "帮我用这首 MP3 和歌词做一个手绘风代码动画 MV",
+      "写程序测量一下这首歌的 BPM、能量曲线、鼓停和卡点，准备做歌词 MV",
+      "我想做 B 站那种 1080P 60fps 的 2D 可爱小人歌词动画视频",
+      "用 Canvas 或 Remotion + SVG 给我这首说唱做一个卡点 MV"
+    ],
+    "negative": [
+      "帮我写一段 Seedance / Muse 视频提示词生成写实赛博女孩镜头",
+      "把这首 MP3 裁剪一下，只要最后 45 秒",
+      "用我拍的 20 段旅游实拍视频混剪一个卡点 Vlog",
+      "帮我把这本书拆解成一组 Skill"
+    ]
+  },
+  "task_evals": [
+    {
+      "id": "stage1-audio-analysis",
+      "description": "对本地 MP3 运行零下载音频分析，产出双曲线 PNG、JSON 与诚实分栏的《音乐分析》",
+      "must_pass": [
+        "不修改原始音频文件",
+        "未经用户同意不下载任何工具或模型",
+        "输出 music_metrics.json、energy_curve.png（含全频与低频 <150Hz 双线）、音乐分析报告",
+        "报告明确区分“算法测得”和“推测待听验”两栏",
+        "给出定制《听感笔记》填空表并停在门禁 1 等用户确认"
+      ]
+    },
+    {
+      "id": "stage2-3-style-cast-props",
+      "description": "出 3 套视觉方案样图、主角三视图与道具表验收",
+      "must_pass": [
+        "先出 3 个差异化视觉方案并配代码样图供挑选",
+        "角色三视图正/侧/背等高且脚踩同基线，含 6 表情绑歌词、6 动作、待机呼吸与 3 秒眨眼、单部件独立描边",
+        "公共零件汇总成 props_sheet.png 验收后再写分镜"
+      ]
+    },
+    {
+      "id": "stage4-6-modular-render-qa",
+      "description": "按章节模块化实现 Frame=f(t) 动画，通过 1fps Contact Sheet 并支持双版导出",
+      "must_pass": [
+        "渲染核严格遵守 Frame=f(t) 纯函数，无 Math.random() 与逐帧累加状态",
+        "按段落拆分为 src/ch/cNN_*.js，支持 studio.html 实时预览",
+        "通过 make_contact_sheet.py 生成每秒 1 帧全片拼图检查遮挡与越界",
+        "默认规划带音乐预览版与无音乐发布版双输出，提醒剪映换正版曲与勾选 AI 生成"
+      ]
+    }
+  ]
+}
